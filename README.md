@@ -2,6 +2,8 @@
 
 A Retrieval-Augmented Generation (RAG) system designed to answer questions about course materials using semantic search and AI-powered responses.
 
+> Built while completing DeepLearning.AI's Claude Code course. The base app comes from the course's [starter code](https://github.com/https-deeplearning-ai/starting-ragchatbot-codebase).
+
 ## Overview
 
 This application is a full-stack web application that enables users to query course materials and receive intelligent, context-aware responses. It uses ChromaDB for vector storage, Anthropic's Claude for AI generation, and provides a web interface for interaction.
