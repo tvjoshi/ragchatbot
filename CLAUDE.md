@@ -10,7 +10,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - App: `http://localhost:8000` · API docs: `http://localhost:8000/docs`.
 - Requires a `.env` file in the repo root with `ANTHROPIC_API_KEY=...` (loaded by `backend/config.py` via `python-dotenv`; `backend/.env` is also gitignored if placed there instead).
 - On Windows, use Git Bash to run `run.sh` and `uv` commands (per README).
-- There is no test suite, linter, or formatter configured in this repo.
+- Code quality (dev tools in the `dev` dependency group, configured in `pyproject.toml` and `.flake8`):
+  - `./scripts/format.sh` — auto-format: isort (imports) then black (code). Run before committing.
+  - `./scripts/lint.sh` — check-only: isort/black `--check` plus flake8; exits non-zero on any issue.
+  - `./scripts/check.sh` — full gate: `lint.sh` then `uv run pytest`.
+- Tests: `uv run pytest` (tests in `backend/tests/`; `live`-marked tests skip without `ANTHROPIC_API_KEY`).
 
 ## Architecture
 

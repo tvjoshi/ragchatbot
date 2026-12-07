@@ -7,6 +7,7 @@ Two layers of tests use these:
 - `live` tests: the real backend/chroma_db and the real Claude API. Skipped
   when ANTHROPIC_API_KEY is not set.
 """
+
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,12 +87,15 @@ def test_config(tmp_path):
     """The app's config, but pointed at a fresh empty ChromaDB in a temp folder."""
     from dataclasses import replace
 
-    return replace(config, CHROMA_PATH=str(tmp_path / "chroma"), ANTHROPIC_API_KEY="test-key")
+    return replace(
+        config, CHROMA_PATH=str(tmp_path / "chroma"), ANTHROPIC_API_KEY="test-key"
+    )
 
 
 # --------------------------------------------------------------------------
 # Fake Anthropic client
 # --------------------------------------------------------------------------
+
 
 def text_block(text):
     return SimpleNamespace(type="text", text=text)
@@ -119,7 +123,9 @@ class FakeMessages:
     def create(self, **kwargs):
         self.calls.append(kwargs)
         if not self._responses:
-            raise AssertionError(f"Unexpected extra messages.create call #{len(self.calls)}")
+            raise AssertionError(
+                f"Unexpected extra messages.create call #{len(self.calls)}"
+            )
         return self._responses.pop(0)
 
 
@@ -131,6 +137,7 @@ class FakeAnthropicClient:
 # --------------------------------------------------------------------------
 # Live-test gating
 # --------------------------------------------------------------------------
+
 
 def pytest_collection_modifyitems(config, items):
     if os.getenv("ANTHROPIC_API_KEY"):
@@ -146,4 +153,6 @@ def real_store():
     """Read-only use of the app's real ChromaDB (backend/chroma_db)."""
     if not REAL_CHROMA_PATH.exists():
         pytest.skip("backend/chroma_db does not exist; start the app once to build it")
-    return VectorStore(str(REAL_CHROMA_PATH), config.EMBEDDING_MODEL, config.MAX_RESULTS)
+    return VectorStore(
+        str(REAL_CHROMA_PATH), config.EMBEDDING_MODEL, config.MAX_RESULTS
+    )

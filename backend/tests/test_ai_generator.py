@@ -7,13 +7,10 @@ to Claude, execute the tool Claude asks for, and feed the result back correctly?
 - TestLiveToolCalling (live): the real Claude API with a stub tool, to check that
   Claude actually picks the tool and that the API accepts the follow-up request.
 """
+
 from unittest.mock import MagicMock
 
 import pytest
-
-from ai_generator import AIGenerator
-from config import config
-from search_tools import CourseSearchTool, ToolManager
 from conftest import (
     FakeAnthropicClient,
     make_response,
@@ -21,6 +18,10 @@ from conftest import (
     thinking_block,
     tool_use_block,
 )
+
+from ai_generator import AIGenerator
+from config import config
+from search_tools import CourseSearchTool, ToolManager
 
 SEARCH_TOOL_DEF = CourseSearchTool(MagicMock()).get_tool_definition()
 
@@ -68,14 +69,18 @@ class TestToolCallFlow:
 
     def test_conversation_history_is_added_to_system_prompt(self):
         gen = make_generator([make_response(text_block("hi"))])
-        gen.generate_response("q", conversation_history="User: earlier\nAssistant: reply")
+        gen.generate_response(
+            "q", conversation_history="User: earlier\nAssistant: reply"
+        )
         system = gen.client.messages.calls[0]["system"]
         assert system.startswith(AIGenerator.SYSTEM_PROMPT)
         assert "User: earlier\nAssistant: reply" in system
 
     def test_direct_answer_does_not_execute_tools(self, tool_manager):
         gen = make_generator([make_response(thinking_block(), text_block("Paris"))])
-        out = gen.generate_response("capital of France?", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager)
+        out = gen.generate_response(
+            "capital of France?", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager
+        )
         assert out == "Paris"
         tool_manager.execute_tool.assert_not_called()
         assert len(gen.client.messages.calls) == 1
@@ -84,7 +89,9 @@ class TestToolCallFlow:
         tool_input = {"query": "mocks", "course_name": "Testing", "lesson_number": 1}
         gen = make_generator(search_then_answer(tool_input))
         gen.generate_response("q", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager)
-        tool_manager.execute_tool.assert_called_once_with("search_course_content", **tool_input)
+        tool_manager.execute_tool.assert_called_once_with(
+            "search_course_content", **tool_input
+        )
 
     def test_follow_up_request_carries_tool_result(self, tool_manager):
         script = search_then_answer({"query": "mocks"}, tool_id="toolu_xyz")
@@ -124,8 +131,14 @@ class TestToolCallFlow:
         assert gen.client.messages.calls[1].get("tools") == [SEARCH_TOOL_DEF]
 
     def test_returns_final_text_after_tool_use(self, tool_manager):
-        gen = make_generator(search_then_answer({"query": "mocks"}, answer="Mocks replace collaborators."))
-        out = gen.generate_response("q", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager)
+        gen = make_generator(
+            search_then_answer(
+                {"query": "mocks"}, answer="Mocks replace collaborators."
+            )
+        )
+        out = gen.generate_response(
+            "q", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager
+        )
         assert out == "Mocks replace collaborators."
 
     def test_tool_exception_is_reported_to_claude_not_raised(self, tool_manager):
@@ -135,8 +148,12 @@ class TestToolCallFlow:
         answer, rather than crashing the whole request with a 500.
         """
         tool_manager.execute_tool.side_effect = RuntimeError("chroma exploded")
-        gen = make_generator(search_then_answer({"query": "mocks"}, answer="Sorry, search failed."))
-        out = gen.generate_response("q", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager)
+        gen = make_generator(
+            search_then_answer({"query": "mocks"}, answer="Sorry, search failed.")
+        )
+        out = gen.generate_response(
+            "q", tools=[SEARCH_TOOL_DEF], tool_manager=tool_manager
+        )
 
         assert out == "Sorry, search failed."
         result_block = gen.client.messages.calls[1]["messages"][2]["content"][0]
