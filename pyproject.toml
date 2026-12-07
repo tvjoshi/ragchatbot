@@ -17,11 +17,17 @@ dependencies = [
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
 pythonpath = ["backend"]
+addopts = ["-ra", "--strict-markers", "--tb=short"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
 markers = [
+    "api: FastAPI endpoint tests against a test app with a mock RAGSystem",
     "live: hits the real Claude API and/or the real backend/chroma_db (skipped without ANTHROPIC_API_KEY)",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.2.0",
 ]

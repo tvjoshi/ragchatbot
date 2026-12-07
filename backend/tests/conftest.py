@@ -147,3 +147,124 @@ def real_store():
     if not REAL_CHROMA_PATH.exists():
         pytest.skip("backend/chroma_db does not exist; start the app once to build it")
     return VectorStore(str(REAL_CHROMA_PATH), config.EMBEDDING_MODEL, config.MAX_RESULTS)
+
+
+# --------------------------------------------------------------------------
+# API test infrastructure
+# --------------------------------------------------------------------------
+#
+# backend/app.py can't be imported in tests: at import time it builds a real
+# RAGSystem (ChromaDB + embedding model) and mounts StaticFiles("../frontend"),
+# which raises unless the cwd is backend/. So the API tests use a test app that
+# mirrors app.py's routes and request/response models, backed by a mock
+# RAGSystem. Keep create_test_app in step with app.py when endpoints change.
+
+SAMPLE_SOURCES = [
+    {"text": "Intro to Software Testing - Lesson 1", "url": "https://example.com/testing/lesson1"},
+    {"text": "Intro to Software Testing - Lesson 2", "url": None},
+]
+
+SAMPLE_ANALYTICS = {
+    "total_courses": 2,
+    "course_titles": ["Intro to Software Testing", "Basics of Bread Baking"],
+}
+
+TEST_INDEX_HTML = "<!DOCTYPE html><html><head><title>Course Materials Assistant</title></head><body></body></html>"
+
+
+def create_test_app(rag_system):
+    """Build a FastAPI app with the same API surface as backend/app.py, minus startup indexing and the static mount."""
+    from typing import List, Optional
+
+    from fastapi import FastAPI, HTTPException
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import HTMLResponse
+    from pydantic import BaseModel
+
+    app = FastAPI(title="Course Materials RAG System (test)")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["*"],
+    )
+
+    class QueryRequest(BaseModel):
+        query: str
+        session_id: Optional[str] = None
+
+    class Source(BaseModel):
+        text: str
+        url: Optional[str] = None
+
+    class QueryResponse(BaseModel):
+        answer: str
+        sources: List[Source]
+        session_id: str
+
+    class CourseStats(BaseModel):
+        total_courses: int
+        course_titles: List[str]
+
+    @app.post("/api/query", response_model=QueryResponse)
+    async def query_documents(request: QueryRequest):
+        try:
+            session_id = request.session_id
+            if not session_id:
+                session_id = rag_system.session_manager.create_session()
+            answer, sources = rag_system.query(request.query, session_id)
+            return QueryResponse(answer=answer, sources=sources, session_id=session_id)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.delete("/api/session/{session_id}")
+    async def delete_session(session_id: str):
+        deleted = rag_system.session_manager.delete_session(session_id)
+        return {"deleted": deleted}
+
+    @app.get("/api/courses", response_model=CourseStats)
+    async def get_course_stats():
+        try:
+            analytics = rag_system.get_course_analytics()
+            return CourseStats(
+                total_courses=analytics["total_courses"],
+                course_titles=analytics["course_titles"],
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # Stands in for the StaticFiles mount, which serves frontend/index.html at "/".
+    @app.get("/", response_class=HTMLResponse)
+    async def index():
+        return TEST_INDEX_HTML
+
+    return app
+
+
+@pytest.fixture
+def mock_rag_system():
+    """A MagicMock RAGSystem with a real SessionManager and canned query/analytics results."""
+    from unittest.mock import MagicMock
+
+    from session_manager import SessionManager
+
+    rag = MagicMock()
+    rag.session_manager = SessionManager(max_history=config.MAX_HISTORY)
+    rag.query.return_value = ("Unit tests check one small piece of code.", SAMPLE_SOURCES)
+    rag.get_course_analytics.return_value = SAMPLE_ANALYTICS
+    return rag
+
+
+@pytest.fixture
+def test_app(mock_rag_system):
+    return create_test_app(mock_rag_system)
+
+
+@pytest.fixture
+def client(test_app):
+    from fastapi.testclient import TestClient
+
+    with TestClient(test_app) as c:
+        yield c
