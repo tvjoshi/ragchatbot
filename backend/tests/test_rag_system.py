@@ -6,18 +6,29 @@ Tests for RAGSystem.query (backend/rag_system.py) on content questions.
   client faked. This checks the whole pipeline except the model itself.
 - TestLiveContentQueries (live): the app's real chroma_db and the real Claude API.
 """
+
 from dataclasses import replace
 
 import pytest
+from conftest import (
+    REAL_CHROMA_PATH,
+    FakeAnthropicClient,
+    make_response,
+    text_block,
+    tool_use_block,
+)
 
 from config import config
-from conftest import REAL_CHROMA_PATH, FakeAnthropicClient, make_response, text_block, tool_use_block
 from rag_system import RAGSystem
 
 
 @pytest.fixture(scope="module")
 def rag(tmp_path_factory, sample_docs_dir):
-    cfg = replace(config, CHROMA_PATH=str(tmp_path_factory.mktemp("rag_chroma")), ANTHROPIC_API_KEY="test-key")
+    cfg = replace(
+        config,
+        CHROMA_PATH=str(tmp_path_factory.mktemp("rag_chroma")),
+        ANTHROPIC_API_KEY="test-key",
+    )
     system = RAGSystem(cfg)
     courses, chunks = system.add_course_folder(str(sample_docs_dir))
     assert courses == 2 and chunks > 0
@@ -31,7 +42,9 @@ def script(rag, responses):
 
 def search_then_answer(tool_input, answer="Answer."):
     return [
-        make_response(tool_use_block("search_course_content", tool_input), stop_reason="tool_use"),
+        make_response(
+            tool_use_block("search_course_content", tool_input), stop_reason="tool_use"
+        ),
         make_response(text_block(answer)),
     ]
 
@@ -49,19 +62,33 @@ class TestContentQueries:
         assert "What does yeast do?" in calls.calls[0]["messages"][0]["content"]
 
     def test_content_query_runs_search_and_returns_answer(self, rag):
-        calls = script(rag, search_then_answer(
-            {"query": "what does yeast do", "course_name": "Bread"},
-            answer="Yeast produces carbon dioxide that makes dough rise.",
-        ))
+        calls = script(
+            rag,
+            search_then_answer(
+                {"query": "what does yeast do", "course_name": "Bread"},
+                answer="Yeast produces carbon dioxide that makes dough rise.",
+            ),
+        )
         answer, _ = rag.query("What does yeast do in bread?")
 
         assert answer == "Yeast produces carbon dioxide that makes dough rise."
         tool_result = calls.calls[1]["messages"][2]["content"][0]["content"]
-        assert "carbon dioxide" in tool_result, "Search result should contain the relevant chunk"
+        assert (
+            "carbon dioxide" in tool_result
+        ), "Search result should contain the relevant chunk"
         assert "[Basics of Bread Baking - Lesson 2]" in tool_result
 
     def test_content_query_returns_sources_with_lesson_links(self, rag):
-        script(rag, search_then_answer({"query": "unit test mocks", "course_name": "Testing", "lesson_number": 1}))
+        script(
+            rag,
+            search_then_answer(
+                {
+                    "query": "unit test mocks",
+                    "course_name": "Testing",
+                    "lesson_number": 1,
+                }
+            ),
+        )
         _, sources = rag.query("What are mocks for in unit tests?")
         assert sources
         assert sources[0] == {
@@ -83,13 +110,21 @@ class TestContentQueries:
         assert len(calls.calls) == 1
 
     def test_no_results_message_reaches_claude(self, rag):
-        calls = script(rag, search_then_answer({"query": "x", "course_name": "Testing", "lesson_number": 42}))
+        calls = script(
+            rag,
+            search_then_answer(
+                {"query": "x", "course_name": "Testing", "lesson_number": 42}
+            ),
+        )
         rag.query("What's in lesson 42 of the testing course?")
         tool_result = calls.calls[1]["messages"][2]["content"][0]["content"]
         assert tool_result.startswith("No relevant content found")
 
     def test_exchange_is_saved_to_session_history(self, rag):
-        script(rag, search_then_answer({"query": "gluten"}, answer="Hydrated flour proteins."))
+        script(
+            rag,
+            search_then_answer({"query": "gluten"}, answer="Hydrated flour proteins."),
+        )
         session = rag.session_manager.create_session()
         rag.query("What is gluten?", session_id=session)
 
@@ -102,7 +137,9 @@ class TestContentQueries:
         rag.query("First question", session_id=session)
         calls = script(rag, [make_response(text_block("Second answer"))])
         rag.query("Second question", session_id=session)
-        assert "User: First question\nAssistant: First answer" in calls.calls[0]["system"]
+        assert (
+            "User: First question\nAssistant: First answer" in calls.calls[0]["system"]
+        )
 
     def test_bad_tool_arguments_do_not_crash_query(self, rag):
         """
@@ -110,7 +147,12 @@ class TestContentQueries:
         still produce an answer instead of raising (which app.py turns into a 500
         and the UI shows as 'Query failed').
         """
-        script(rag, search_then_answer({"query": "gluten", "course": "Bread"}, answer="Recovered."))
+        script(
+            rag,
+            search_then_answer(
+                {"query": "gluten", "course": "Bread"}, answer="Recovered."
+            ),
+        )
         answer, _ = rag.query("What is gluten?")
         assert answer == "Recovered."
 
@@ -124,7 +166,9 @@ class TestLiveContentQueries:
         return RAGSystem(replace(config, CHROMA_PATH=str(REAL_CHROMA_PATH)))
 
     def test_content_question_gets_answer_and_sources(self, live_rag):
-        answer, sources = live_rag.query("What is covered in lesson 2 of the MCP course?")
+        answer, sources = live_rag.query(
+            "What is covered in lesson 2 of the MCP course?"
+        )
         assert answer.strip(), "Empty answer"
         assert sources, "Expected the search tool to be used and sources returned"
 
