@@ -13,3 +13,15 @@ dependencies = [
     "python-multipart==0.0.20",
     "python-dotenv==1.1.1",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+markers = [
+    "live: hits the real Claude API and/or the real backend/chroma_db (skipped without ANTHROPIC_API_KEY)",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

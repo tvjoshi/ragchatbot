@@ -20,6 +20,10 @@ class Config:
     CHUNK_OVERLAP: int = 100     # Characters to overlap between chunks
     MAX_RESULTS: int = 5         # Maximum search results to return
     MAX_HISTORY: int = 2         # Number of conversation messages to remember
+    # Max embedding distance for a course name to count as a match on meaning
+    # alone. Names further away still match if they share a word with the title
+    # (needed for short names like "MCP", which embed poorly).
+    COURSE_MATCH_MAX_DISTANCE: float = 1.0
     
     # Database paths
     CHROMA_PATH: str = "./chroma_db"  # ChromaDB storage location

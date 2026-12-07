@@ -78,7 +78,7 @@ class CourseSearchTool(Tool):
             filter_info = ""
             if course_name:
                 filter_info += f" in course '{course_name}'"
-            if lesson_number:
+            if lesson_number is not None:
                 filter_info += f" in lesson {lesson_number}"
             return f"No relevant content found{filter_info}."
         
@@ -100,11 +100,13 @@ class CourseSearchTool(Tool):
                 header += f" - Lesson {lesson_num}"
             header += "]"
             
-            # Track source for the UI
-            source = course_title
+            # Track source for the UI, with a link when available
+            source_text = course_title
+            source_url = None
             if lesson_num is not None:
-                source += f" - Lesson {lesson_num}"
-            sources.append(source)
+                source_text += f" - Lesson {lesson_num}"
+                source_url = self.store.get_lesson_link(course_title, lesson_num)
+            sources.append({"text": source_text, "url": source_url})
             
             formatted.append(f"{header}\n{doc}")
         
@@ -112,6 +114,80 @@ class CourseSearchTool(Tool):
         self.last_sources = sources
         
         return "\n\n".join(formatted)
+
+
+class CourseOutlineTool(Tool):
+    """Tool for retrieving a course's outline (title, link, lesson list) from the course catalog"""
+
+    def __init__(self, vector_store: VectorStore):
+        self.store = vector_store
+        self.last_sources = []  # Track sources from last lookup
+
+    def get_tool_definition(self) -> Dict[str, Any]:
+        """Return Anthropic tool definition for this tool"""
+        return {
+            "name": "get_course_outline",
+            "description": (
+                "Get the outline of a course: its title, course link, and the complete "
+                "list of lessons (number and title). Use for questions about a course's "
+                "structure, syllabus, outline, or what lessons it contains."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "course_title": {
+                        "type": "string",
+                        "description": "Course title (partial matches work, e.g. 'MCP', 'Introduction')"
+                    }
+                },
+                "required": ["course_title"]
+            }
+        }
+
+    def execute(self, course_title: str) -> str:
+        """
+        Look up a course in the catalog and return its outline.
+
+        Args:
+            course_title: Full or partial course title
+
+        Returns:
+            Formatted outline or error message
+        """
+        import json
+
+        # Resolve a loose title to the exact catalog title via semantic search
+        resolved_title = self.store._resolve_course_name(course_title)
+        if not resolved_title:
+            return f"No course found matching '{course_title}'."
+
+        # Title is the catalog ID, so fetch the metadata directly
+        try:
+            results = self.store.course_catalog.get(ids=[resolved_title])
+        except Exception as e:
+            return f"Error retrieving course outline: {e}"
+
+        if not results or not results.get('metadatas'):
+            return f"No outline found for course '{resolved_title}'."
+
+        metadata = results['metadatas'][0]
+        course_link = metadata.get('course_link')
+        lessons = json.loads(metadata.get('lessons_json') or "[]")
+        lessons.sort(key=lambda l: l.get('lesson_number', 0))
+
+        lines = [
+            f"Course Title: {metadata.get('title', resolved_title)}",
+            f"Course Link: {course_link or 'N/A'}",
+            f"Lessons ({len(lessons)}):",
+        ]
+        for lesson in lessons:
+            lines.append(f"- Lesson {lesson.get('lesson_number')}: {lesson.get('lesson_title')}")
+
+        # Expose the course itself as the source for the UI
+        self.last_sources = [{"text": resolved_title, "url": course_link}]
+
+        return "\n".join(lines)
+
 
 class ToolManager:
     """Manages available tools for the AI"""

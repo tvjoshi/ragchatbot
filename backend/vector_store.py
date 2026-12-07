@@ -1,3 +1,4 @@
+import re
 import chromadb
 from chromadb.config import Settings
 from typing import List, Dict, Any, Optional
@@ -34,8 +35,13 @@ class SearchResults:
 class VectorStore:
     """Vector storage using ChromaDB for course content and metadata"""
     
-    def __init__(self, chroma_path: str, embedding_model: str, max_results: int = 5):
+    # Words too generic to show that a course name matches a title
+    _GENERIC_WORDS = {"the", "and", "for", "with", "course", "courses", "lesson", "lessons"}
+
+    def __init__(self, chroma_path: str, embedding_model: str, max_results: int = 5,
+                 course_match_max_distance: float = 1.0):
         self.max_results = max_results
+        self.course_match_max_distance = course_match_max_distance
         # Initialize ChromaDB client
         self.client = chromadb.PersistentClient(
             path=chroma_path,
@@ -100,20 +106,37 @@ class VectorStore:
             return SearchResults.empty(f"Search error: {str(e)}")
     
     def _resolve_course_name(self, course_name: str) -> Optional[str]:
-        """Use vector search to find best matching course by name"""
+        """
+        Use vector search to find the best matching course by name.
+
+        The nearest course is only accepted if it is close in meaning or shares
+        a word with the name; otherwise a name for a course that doesn't exist
+        would silently resolve to an unrelated course.
+        """
         try:
             results = self.course_catalog.query(
                 query_texts=[course_name],
                 n_results=1
             )
-            
+
             if results['documents'][0] and results['metadatas'][0]:
-                # Return the title (which is now the ID)
-                return results['metadatas'][0][0]['title']
+                # The title is also the ID
+                title = results['metadatas'][0][0]['title']
+                distance = results['distances'][0][0]
+                if distance <= self.course_match_max_distance or self._shares_word(course_name, title):
+                    return title
         except Exception as e:
             print(f"Error resolving course name: {e}")
-        
+
         return None
+
+    @classmethod
+    def _shares_word(cls, name: str, title: str) -> bool:
+        """True if a meaningful word (3+ letters, not generic) of name is a word in title."""
+        def words(text):
+            return set(re.findall(r"[a-z0-9]+", text.lower()))
+        name_words = {w for w in words(name) if len(w) >= 3 and w not in cls._GENERIC_WORDS}
+        return bool(name_words & words(title))
     
     def _build_filter(self, course_title: Optional[str], lesson_number: Optional[int]) -> Optional[Dict]:
         """Build ChromaDB filter from search parameters"""

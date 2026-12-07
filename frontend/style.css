@@ -241,7 +241,45 @@ header h1 {
 }
 
 .sources-content {
-    padding: 0 0.5rem 0.25rem 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.1rem 0.5rem 0.25rem 1.5rem;
+}
+
+.source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.source-link {
+    background: rgba(37, 99, 235, 0.12);
+    border: 1px solid rgba(37, 99, 235, 0.35);
+    color: var(--primary-color);
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.source-link:hover {
+    background: rgba(37, 99, 235, 0.22);
+    border-color: var(--primary-color);
+    color: var(--text-primary);
+}
+
+.source-link-icon {
+    font-size: 0.7rem;
+    opacity: 0.8;
+}
+
+.source-item {
+    background: var(--surface-hover);
+    border: 1px solid var(--border-color);
     color: var(--text-secondary);
 }
 
@@ -460,6 +498,30 @@ header h1 {
     transition: color 0.2s ease;
     text-transform: uppercase;
     letter-spacing: 0.5px;
+}
+
+/* New Chat button - mirrors the section headers above */
+.new-chat-button {
+    font-family: inherit;
+    line-height: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.5rem 0;
+    border: none;
+    background: none;
+    outline: none;
+    transition: color 0.2s ease;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    text-align: left;
+    width: 100%;
+}
+
+.new-chat-button:hover,
+.new-chat-button:focus-visible {
+    color: var(--primary-color);
 }
 
 .stats-header:focus,

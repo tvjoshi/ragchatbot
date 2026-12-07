@@ -5,17 +5,25 @@ class AIGenerator:
     """Handles interactions with Anthropic's Claude API for generating responses"""
     
     # Static system prompt to avoid rebuilding on each call
-    SYSTEM_PROMPT = """ You are an AI assistant specialized in course materials and educational content with access to a comprehensive search tool for course information.
+    SYSTEM_PROMPT = """ You are an AI assistant specialized in course materials and educational content with access to tools for course information.
 
-Search Tool Usage:
-- Use the search tool **only** for questions about specific course content or detailed educational materials
-- **One search per query maximum**
-- Synthesize search results into accurate, fact-based responses
-- If search yields no results, state this clearly without offering alternatives
+Available Tools:
+- **search_course_content**: Search within course materials. Use **only** for questions about specific course content or detailed educational materials
+- **get_course_outline**: Get a course's outline. Use for questions about a course's outline, structure, syllabus, or list of lessons
+
+Tool Usage:
+- **One tool call per query maximum**
+- Synthesize tool results into accurate, fact-based responses
+- If a tool yields no results, state this clearly without offering alternatives
+
+Outline Responses:
+- When answering an outline-related query, always include the course title, the course link, and every lesson with its lesson number and lesson title
+- Present the lessons as a list in lesson-number order; do not omit or summarize lessons
 
 Response Protocol:
-- **General knowledge questions**: Answer using existing knowledge without searching
-- **Course-specific questions**: Search first, then answer
+- **General knowledge questions**: Answer using existing knowledge without using tools
+- **Course outline questions**: Use get_course_outline, then answer
+- **Course content questions**: Use search_course_content, then answer
 - **No meta-commentary**:
  - Provide direct answers only — no reasoning process, search explanations, or question-type analysis
  - Do not mention "based on the search results"
@@ -34,9 +42,11 @@ Provide only the direct answer to what was asked.
         self.model = model
         
         # Pre-build base API parameters
+        # max_tokens must cover thinking tokens the model may emit by default,
+        # in addition to the visible answer, or responses get cut off mid-way.
         self.base_params = {
             "model": self.model,
-            "max_tokens": 800
+            "max_tokens": 2048
         }
     
     def generate_response(self, query: str,
@@ -83,7 +93,7 @@ Provide only the direct answer to what was asked.
             return self._handle_tool_execution(response, api_params, tool_manager)
         
         # Return direct response
-        return response.content[0].text
+        return self._extract_text(response)
     
     def _handle_tool_execution(self, initial_response, base_params: Dict[str, Any], tool_manager):
         """
@@ -107,28 +117,52 @@ Provide only the direct answer to what was asked.
         tool_results = []
         for content_block in initial_response.content:
             if content_block.type == "tool_use":
-                tool_result = tool_manager.execute_tool(
-                    content_block.name, 
-                    **content_block.input
-                )
-                
-                tool_results.append({
+                result_block = {
                     "type": "tool_result",
                     "tool_use_id": content_block.id,
-                    "content": tool_result
-                })
-        
+                }
+                try:
+                    result_block["content"] = tool_manager.execute_tool(
+                        content_block.name,
+                        **content_block.input
+                    )
+                except Exception as e:
+                    # Report the failure to Claude so it can still answer,
+                    # instead of failing the whole request.
+                    result_block["content"] = f"Tool '{content_block.name}' failed: {e}"
+                    result_block["is_error"] = True
+                tool_results.append(result_block)
+
         # Add tool results as single message
         if tool_results:
             messages.append({"role": "user", "content": tool_results})
-        
-        # Prepare final API call without tools
+
+        # Prepare final API call. It must send the same tools as the first call:
+        # the thinking block echoed back above is signed against that tools list,
+        # and the API rejects it if the list changes. tool_choice "none" keeps
+        # this to one tool round per query.
         final_params = {
             **self.base_params,
             "messages": messages,
-            "system": base_params["system"]
+            "system": base_params["system"],
+            "tools": base_params["tools"],
+            "tool_choice": {"type": "none"}
         }
         
         # Get final response
         final_response = self.client.messages.create(**final_params)
-        return final_response.content[0].text
+        return self._extract_text(final_response)
+
+    @staticmethod
+    def _extract_text(response) -> str:
+        """
+        Pull the text answer out of a response's content blocks.
+
+        The model may emit a leading ThinkingBlock before its TextBlock
+        (extended thinking is on by default for this model), so the text
+        is not reliably at content[0].
+        """
+        for block in response.content:
+            if block.type == "text":
+                return block.text
+        return ""
